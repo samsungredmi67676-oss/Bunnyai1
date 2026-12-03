@@ -1,8 +1,10 @@
 package com.bunnyai.runner
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.provider.Settings
@@ -18,6 +20,15 @@ class MainActivity : Activity() {
     private lateinit var level: TextView
     private lateinit var turns: TextView
     private lateinit var runtime: TextView
+    private var receiverRegistered = false
+
+    private val statusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val state = intent?.getStringExtra(BunnyCaptureService.EXTRA_STATE) ?: return
+            val note = intent.getStringExtra(BunnyCaptureService.EXTRA_NOTE)
+            status.text = if (note.isNullOrBlank()) "Status: $state" else "Status: $state — $note"
+        }
+    }
 
     private val projectionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -33,6 +44,27 @@ class MainActivity : Activity() {
                 status.text = "Status: PAUSED — screen capture permission was not granted"
             }
         }
+
+    override fun onStart() {
+        super.onStart()
+        if (!receiverRegistered) {
+            ContextCompat.registerReceiver(
+                this,
+                statusReceiver,
+                IntentFilter(BunnyCaptureService.ACTION_STATUS),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            receiverRegistered = true
+        }
+    }
+
+    override fun onStop() {
+        if (receiverRegistered) {
+            unregisterReceiver(statusReceiver)
+            receiverRegistered = false
+        }
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
