@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Bunny AI</string>
+    <string name="accessibility_description">Allows Bunny AI to perform explicitly authorized game-screen gestures while the agent is running.</string>
+</resources>
