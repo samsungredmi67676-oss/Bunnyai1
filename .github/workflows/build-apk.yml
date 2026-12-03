@@ -22,6 +22,14 @@ jobs:
           mkdir -p appsrc
           tar -xzf bunnyai-source.tar.gz -C appsrc
           echo "Project files:"
+          echo '--- ScreenCaptureService.kt ---'
+          cat appsrc/app/src/main/java/com/bunnyai/runner/ScreenCaptureService.kt
+          echo '--- MainActivity.kt ---'
+          cat appsrc/app/src/main/java/com/bunnyai/runner/MainActivity.kt
+          echo '--- Accessibility service ---'
+          cat appsrc/app/src/main/java/com/bunnyai/runner/AutoTapAccessibilityService.kt
+          echo '--- Manifest ---'
+          cat appsrc/app/src/main/AndroidManifest.xml
           find appsrc -maxdepth 8 -type f | sort
           # Compatibility fix for Android EditText API exposed by the first compile
           echo 'MainActivity around reported compiler line:'
