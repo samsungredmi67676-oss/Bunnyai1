@@ -12,6 +12,7 @@ import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.IBinder
 import android.util.DisplayMetrics
@@ -66,7 +67,7 @@ class BunnyCaptureService : Service() {
                 metrics.widthPixels,
                 metrics.heightPixels,
                 metrics.densityDpi,
-                0,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 reader?.surface,
                 null,
                 null
