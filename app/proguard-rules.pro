@@ -1,0 +1,1 @@
+# Bunny AI currently ships without code shrinking.
