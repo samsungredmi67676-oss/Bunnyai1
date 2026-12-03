@@ -143,8 +143,14 @@ class BunnyCaptureService : Service() {
         super.onDestroy()
     }
 
-    private fun Intent.intentExtra(key: String): Intent? =
-        if (Build.VERSION.SDK_INT >= 33) getParcelableExtra(key, Intent::class.java) else @Suppress("DEPRECATION") (getParcelableExtra(key) as? Intent)
+    private fun Intent.intentExtra(key: String): Intent? {
+        return if (Build.VERSION.SDK_INT >= 33) {
+            getParcelableExtra(key, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            getParcelableExtra<Intent>(key)
+        }
+    }
 
     companion object {
         const val ACTION_START = "com.bunnyai.runner.START"
