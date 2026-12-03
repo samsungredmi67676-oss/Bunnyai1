@@ -23,6 +23,8 @@ jobs:
           tar -xzf bunnyai-source.tar.gz -C appsrc
           echo "Project files:"
           find appsrc -maxdepth 8 -type f | sort
+          # Compatibility fix for Android EditText API exposed by the first compile
+          find appsrc -name '*.kt' -print0 | xargs -0 sed -i 's/\.singleLine = true/.setSingleLine(true)/g'
 
       - name: Set up Java
         uses: actions/setup-java@v4
