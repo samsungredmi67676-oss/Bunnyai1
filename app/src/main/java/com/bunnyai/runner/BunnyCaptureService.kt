@@ -89,6 +89,9 @@ class BunnyCaptureService : Service() {
                             putExtra(EXTRA_STATE, result.state.name)
                             putExtra(EXTRA_CONFIDENCE, result.confidence)
                             putExtra(EXTRA_NOTE, result.note)
+                            putExtra(EXTRA_TURN_DIRECTION, result.nextTurnDirection)
+                            putExtra(EXTRA_TURN_URGENCY, result.turnUrgency ?: 0f)
+                            putExtra(EXTRA_PATH_BEND, result.pathBend ?: 0f)
                         })
                     }
                 }
@@ -162,6 +165,9 @@ class BunnyCaptureService : Service() {
         const val EXTRA_STATE = "state"
         const val EXTRA_CONFIDENCE = "confidence"
         const val EXTRA_NOTE = "note"
+        const val EXTRA_TURN_DIRECTION = "turn_direction"
+        const val EXTRA_TURN_URGENCY = "turn_urgency"
+        const val EXTRA_PATH_BEND = "path_bend"
         private const val CHANNEL_ID = "bunny_ai_capture"
         private const val NOTIFICATION_ID = 701
         private const val ANALYSIS_INTERVAL_MS = 350L
