@@ -30,7 +30,8 @@ class MainActivity : ComponentActivity() {
             val direction = intent.getStringExtra(BunnyCaptureService.EXTRA_TURN_DIRECTION) ?: "—"
             val urgency = intent.getFloatExtra(BunnyCaptureService.EXTRA_TURN_URGENCY, 0f)
             val bend = intent.getFloatExtra(BunnyCaptureService.EXTRA_PATH_BEND, 0f)
-            status.text = if (note.isNullOrBlank()) "Status: $state" else "Status: $state — $note"\n            level.text = "Game screen: $state"
+            status.text = if (note.isNullOrBlank()) "Status: $state" else "Status: $state — $note"
+            level.text = "Game screen: $state"
             turns.text = "Turn candidate: $direction   Signal: ${"%.2f".format(urgency)}"
             runtime.text = "Path bend estimate: ${"%.3f".format(bend)}"
         }
@@ -45,7 +46,7 @@ class MainActivity : ComponentActivity() {
                     putExtra(BunnyCaptureService.EXTRA_RESULT_DATA, result.data)
                 }
                 ContextCompat.startForegroundService(this, service)
-                status.text = "Status: OBSERVING — gameplay model not calibrated"
+                status.text = "Status: OBSERVING — screen recognition starting"
             } else {
                 status.text = "Status: PAUSED — screen capture permission was not granted"
             }
@@ -62,7 +63,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {\n        super.onResume()\n        if (::automation.isInitialized) refreshAutomationStatus()\n    }\n\n    override fun onStop() {
+    override fun onResume() {
+        super.onResume()
+        if (::automation.isInitialized) refreshAutomationStatus()
+    }
+
+    override fun onStop() {
         if (receiverRegistered) {
             unregisterReceiver(statusReceiver)
             receiverRegistered = false
@@ -81,12 +87,12 @@ class MainActivity : ComponentActivity() {
             TextView(this).apply { text = value; textSize = size; setPadding(0, 8, 0, 8) }
 
         root.addView(line("BUNNY AI", 28f))
-        root.addView(line("Autonomous gameplay research build"))
+        root.addView(line("OCR-assisted game screen recognition"))
         status = line("Status: STOPPED")
-        level = line("Current level: awaiting game-state detector")
+        level = line("Game screen: awaiting recognition")
         turns = line("Turn detector: not calibrated")
-        runtime = line("Runtime: 0s")
-        automation = line("Ad close: OFF | Game taps: OFF")
+        runtime = line("Path bend estimate: —")
+        automation = line("Ad close: ON | Accessibility: checking")
         root.addView(status)
         root.addView(level)
         root.addView(turns)
@@ -121,11 +127,11 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         })
         root.addView(line(
-            "On-device OCR recognises menu, ready, finish and ad text. It only closes explicitly recognised Close/Dismiss/Skip labels. Game taps remain locked until turn timing is calibrated.",
+            "OCR recognises readable menu, ready, finish and ad labels. It can close explicit Close/Dismiss labels and a top-right X on a recognised ad. Game taps remain disabled until turn timing is validated.",
             13f
         ))
         root.addView(line(
-            "Keep the game in the foreground. Android may stop capture after screen lock or system restrictions.",
+            "Keep Bunny Runner 3D in the foreground and keep the screen awake while observing.",
             13f
         ))
         setContentView(root)
@@ -135,7 +141,8 @@ class MainActivity : ComponentActivity() {
     private fun refreshAutomationStatus() {
         automation.text =
             "Ad close: ${if (BunnyAccessibilityService.autoAdDismissEnabled) "ON" else "OFF"} | " +
-            "Game taps: LOCKED (not calibrated)"
+            "Accessibility: ${if (BunnyAccessibilityService.current() != null) "CONNECTED" else "NOT CONNECTED"} | " +
+            "Game taps: LOCKED"
     }
 
     private fun startCaptureFlow() {
