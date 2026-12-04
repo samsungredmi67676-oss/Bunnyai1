@@ -184,7 +184,9 @@ class BunnyCaptureService : Service() {
         const val EXTRA_PATH_BEND = "path_bend"
         const val EXTRA_AUTO_TAP = "auto_tap"
         @Volatile var gameAutoTapEnabled: Boolean = false
-        // Keep false until the exact 90-degree turn frame is calibrated on-device.\n        private const val TURN_TIMING_CALIBRATED = false\n        private const val MIN_TAP_CONFIDENCE = 0.50f
+        // Keep false until the exact 90-degree turn frame is calibrated on-device.
+        private const val TURN_TIMING_CALIBRATED = false
+        private const val MIN_TAP_CONFIDENCE = 0.50f
         private const val TURN_TAP_THRESHOLD = 0.85f
         private const val RESET_TURN_THRESHOLD = 0.35f
         private const val GAME_TAP_COOLDOWN_MS = 900L
