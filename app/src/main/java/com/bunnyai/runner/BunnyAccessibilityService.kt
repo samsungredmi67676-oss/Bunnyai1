@@ -45,7 +45,7 @@ class BunnyAccessibilityService : AccessibilityService() {
     private fun findCloseNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         val text = (node.text?.toString() ?: "").trim().lowercase()
         val desc = (node.contentDescription?.toString() ?: "").trim().lowercase()
-        val label = "$text $desc"
+        val label = listOf(text, desc).filter { it.isNotBlank() }.joinToString(" ")
         val explicitlyClose = label == "close" || label == "close ad" ||
             label == "dismiss" || label == "dismiss ad" ||
             label == "skip ad" || label == "×" || label == "x"
@@ -79,7 +79,7 @@ class BunnyAccessibilityService : AccessibilityService() {
         private const val TAG = "BunnyAccessibility"
         private const val AD_ACTION_COOLDOWN_MS = 1800L
         @Volatile private var instance: WeakReference<BunnyAccessibilityService>? = null
-        @Volatile var autoAdDismissEnabled: Boolean = false
+        @Volatile var autoAdDismissEnabled: Boolean = true
         fun current(): BunnyAccessibilityService? = instance?.get()
     }
 }
