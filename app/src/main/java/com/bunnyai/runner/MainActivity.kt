@@ -89,12 +89,12 @@ class MainActivity : ComponentActivity() {
             TextView(this).apply { text = value; textSize = size; setPadding(0, 8, 0, 8) }
 
         root.addView(line("BUNNY AI", 28f))
-        root.addView(line("Automatic Bunny Runner 3D play", 17f))
+        root.addView(line("Bunny Runner 3D — gameplay automation", 17f))
         status = line("AI status: STOPPED")
         level = line("Level: 1    Completed: 0")
         turns = line("Corner: waiting")
         runtime = line("Track geometry: —")
-        automation = line("Ad close: ON | Accessibility: checking")
+        automation = line("Ads: MANUAL | Gameplay: AUTOMATIC")
         root.addView(status)
         root.addView(level)
         root.addView(turns)
@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
         root.addView(automation)
 
         root.addView(Button(this).apply {
-            text = "START AUTOMATIC PLAY"
+            text = "START GAMEPLAY AI"
             setOnClickListener { startCaptureFlow() }
         })
         root.addView(Button(this).apply {
@@ -117,11 +117,11 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         })
         root.addView(line(
-            "Before starting: open Bunny Runner 3D and leave it on the numbered-level menu. Enable Bunny AI in Android Accessibility settings, then return here and start automatic play.",
+            "Open Bunny Runner 3D and leave it on the numbered-level menu. Enable Bunny AI in Android Accessibility settings, return here, and start gameplay AI.",
             13f
         ))
         root.addView(line(
-            "The AI attempts to choose the current numbered level, start runs, close labelled ads, tap detected corners, and advance/retry. Keep the game visible and the phone charged.",
+            "You handle every ad manually. When an ad is on screen, AI waits. After you close it, AI resumes and attempts gameplay taps, level start, next level, and retry.",
             13f
         ))
         setContentView(root)
@@ -130,8 +130,8 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshAutomationStatus() {
         automation.text =
-            "Ad close: ON | Accessibility: " +
-            if (BunnyAccessibilityService.current() != null) "CONNECTED" else "NOT CONNECTED"
+            "Ads: MANUAL | Gameplay control: " +
+            if (BunnyAccessibilityService.current() != null) "READY" else "ENABLE ACCESSIBILITY"
     }
 
     private fun startCaptureFlow() {
