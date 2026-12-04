@@ -86,7 +86,7 @@ class BunnyCaptureService : Service() {
                     val bitmap = imageToBitmap(it)
                     if (bitmap != null) {
                         val result = vision.analyze(bitmap)
-                        if (gameAutoTapEnabled && result.state == GameScreenState.GAMEPLAY &&
+                        if (gameAutoTapEnabled && TURN_TIMING_CALIBRATED && result.state == GameScreenState.GAMEPLAY &&
                             result.confidence >= MIN_TAP_CONFIDENCE &&
                             (result.turnUrgency ?: 0f) >= TURN_TAP_THRESHOLD &&
                             !turnWasArmed && now - lastGameTapMs >= GAME_TAP_COOLDOWN_MS) {
@@ -184,7 +184,7 @@ class BunnyCaptureService : Service() {
         const val EXTRA_PATH_BEND = "path_bend"
         const val EXTRA_AUTO_TAP = "auto_tap"
         @Volatile var gameAutoTapEnabled: Boolean = false
-        private const val MIN_TAP_CONFIDENCE = 0.50f
+        // Keep false until the exact 90-degree turn frame is calibrated on-device.\n        private const val TURN_TIMING_CALIBRATED = false\n        private const val MIN_TAP_CONFIDENCE = 0.50f
         private const val TURN_TAP_THRESHOLD = 0.85f
         private const val RESET_TURN_THRESHOLD = 0.35f
         private const val GAME_TAP_COOLDOWN_MS = 900L
