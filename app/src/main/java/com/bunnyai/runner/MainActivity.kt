@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
             val direction = intent.getStringExtra(BunnyCaptureService.EXTRA_TURN_DIRECTION) ?: "—"
             val urgency = intent.getFloatExtra(BunnyCaptureService.EXTRA_TURN_URGENCY, 0f)
             val bend = intent.getFloatExtra(BunnyCaptureService.EXTRA_PATH_BEND, 0f)
-            status.text = if (note.isNullOrBlank()) "Status: $state" else "Status: $state — $note"
+            status.text = if (note.isNullOrBlank()) "Status: $state" else "Status: $state — $note"\n            level.text = "Game screen: $state"
             turns.text = "Turn candidate: $direction   Signal: ${"%.2f".format(urgency)}"
             runtime.text = "Path bend estimate: ${"%.3f".format(bend)}"
         }
@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
         root.addView(automation)
 
         root.addView(Button(this).apply {
-            text = "ENABLE / DISABLE AD CLOSE"
+            text = "TOGGLE AUTOMATIC AD CLOSE"
             setOnClickListener {
                 BunnyAccessibilityService.autoAdDismissEnabled =
                     !BunnyAccessibilityService.autoAdDismissEnabled
@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         })
         root.addView(line(
-            "Game taps are locked in this build until exact turn timing is calibrated. Ad closing only uses explicit Close/Dismiss labels.",
+            "On-device OCR recognises menu, ready, finish and ad text. It only closes explicitly recognised Close/Dismiss/Skip labels. Game taps remain locked until turn timing is calibrated.",
             13f
         ))
         root.addView(line(
