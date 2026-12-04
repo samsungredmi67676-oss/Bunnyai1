@@ -227,7 +227,7 @@ class BunnyCaptureService : Service() {
 
     override fun onDestroy() {
         stopCapture()
-        if (textRecognizer.isOperationalSafe()) textRecognizer.close()
+        textRecognizer.close()
         super.onDestroy()
     }
 
