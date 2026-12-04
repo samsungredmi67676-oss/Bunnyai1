@@ -26,7 +26,13 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val state = intent?.getStringExtra(BunnyCaptureService.EXTRA_STATE) ?: return
             val note = intent.getStringExtra(BunnyCaptureService.EXTRA_NOTE)
-            status.text = if (note.isNullOrBlank()) "Status: $state" else "Status: $state — $note"
+            val direction = intent.getStringExtra(BunnyCaptureService.EXTRA_TURN_DIRECTION) ?: "—"
+            val urgency = intent.getFloatExtra(BunnyCaptureService.EXTRA_TURN_URGENCY, 0f)
+            val bend = intent.getFloatExtra(BunnyCaptureService.EXTRA_PATH_BEND, 0f)
+            status.text = if (note.isNullOrBlank()) "Status: $state" else
+                "Status: $state — $note"
+            turns.text = "Turn candidate: $direction   Signal: ${"%.2f".format(urgency)}"
+            runtime.text = "Path bend estimate: ${"%.3f".format(bend)}"
         }
     }
 
@@ -105,7 +111,7 @@ class MainActivity : ComponentActivity() {
         root.addView(start)
         root.addView(stop)
         root.addView(accessibility)
-        root.addView(line("Safety: no gameplay taps are issued until a validated game-specific vision model is available.", 13f))
+        root.addView(line("Turn detector: estimates the path bend from screen pixels. It does not tap yet; timing must be validated in real gameplay.", 13f))
         root.addView(line("Keep the game in the foreground. Android may stop capture after screen lock, force-stop, or system restrictions.", 13f))
         setContentView(root)
     }
