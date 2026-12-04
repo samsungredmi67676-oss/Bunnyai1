@@ -26,6 +26,8 @@ class BunnyCaptureService : Service() {
     private val running = AtomicBoolean(false)
     private val vision = VisionEngine()
     private var lastAnalysisMs = 0L
+    private var lastGameTapMs = 0L
+    private var turnWasArmed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -84,6 +86,17 @@ class BunnyCaptureService : Service() {
                     val bitmap = imageToBitmap(it)
                     if (bitmap != null) {
                         val result = vision.analyze(bitmap)
+                        if (gameAutoTapEnabled && result.state == GameScreenState.GAMEPLAY &&
+                            result.confidence >= MIN_TAP_CONFIDENCE &&
+                            (result.turnUrgency ?: 0f) >= TURN_TAP_THRESHOLD &&
+                            !turnWasArmed && now - lastGameTapMs >= GAME_TAP_COOLDOWN_MS) {
+                            val tapX = result.bunnyCenterX ?: bitmap.width * 0.5f
+                            val tapY = result.bunnyCenterY ?: bitmap.height * 0.70f
+                            BunnyAccessibilityService.current()?.tap(tapX, tapY)
+                            lastGameTapMs = now
+                            turnWasArmed = true
+                        }
+                        if ((result.turnUrgency ?: 0f) < RESET_TURN_THRESHOLD) turnWasArmed = false
                         bitmap.recycle()
                         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
                             putExtra(EXTRA_STATE, result.state.name)
@@ -92,6 +105,7 @@ class BunnyCaptureService : Service() {
                             putExtra(EXTRA_TURN_DIRECTION, result.nextTurnDirection)
                             putExtra(EXTRA_TURN_URGENCY, result.turnUrgency ?: 0f)
                             putExtra(EXTRA_PATH_BEND, result.pathBend ?: 0f)
+                            putExtra(EXTRA_AUTO_TAP, gameAutoTapEnabled)
                         })
                     }
                 }
@@ -168,6 +182,12 @@ class BunnyCaptureService : Service() {
         const val EXTRA_TURN_DIRECTION = "turn_direction"
         const val EXTRA_TURN_URGENCY = "turn_urgency"
         const val EXTRA_PATH_BEND = "path_bend"
+        const val EXTRA_AUTO_TAP = "auto_tap"
+        @Volatile var gameAutoTapEnabled: Boolean = false
+        private const val MIN_TAP_CONFIDENCE = 0.50f
+        private const val TURN_TAP_THRESHOLD = 0.85f
+        private const val RESET_TURN_THRESHOLD = 0.35f
+        private const val GAME_TAP_COOLDOWN_MS = 900L
         private const val CHANNEL_ID = "bunny_ai_capture"
         private const val NOTIFICATION_ID = 701
         private const val ANALYSIS_INTERVAL_MS = 350L
