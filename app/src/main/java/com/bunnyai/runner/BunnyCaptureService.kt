@@ -51,10 +51,7 @@ class BunnyCaptureService : Service() {
         if (intent?.action == ACTION_START && !running.get()) {
             val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
             val data = intent.intentExtra(EXTRA_RESULT_DATA)
-            if (data == null || resultCode == 0) {
-                stopSelf()
-                return START_NOT_STICKY
-            }
+            if (data == null || resultCode == 0) { stopSelf(); return START_NOT_STICKY }
             beginCapture(resultCode, data)
         }
         return START_NOT_STICKY
@@ -69,10 +66,7 @@ class BunnyCaptureService : Service() {
             (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
             reader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 3)
             projection?.registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() {
-                    stopCapture()
-                    stopSelf()
-                }
+                override fun onStop() { stopCapture(); stopSelf() }
             }, null)
             projection?.createVirtualDisplay(
                 "BunnyAI-Capture", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
@@ -92,10 +86,7 @@ class BunnyCaptureService : Service() {
                 }
                 lastAnalysisMs = now
                 val image = source.acquireLatestImage()
-                if (image == null) {
-                    ocrBusy.set(false)
-                    return@setOnImageAvailableListener
-                }
+                if (image == null) { ocrBusy.set(false); return@setOnImageAvailableListener }
                 val bitmap = image.use { imageToBitmap(it) }
                 if (bitmap == null) ocrBusy.set(false) else recognizeFrame(bitmap, now)
             }, null)
@@ -123,17 +114,11 @@ class BunnyCaptureService : Service() {
                             else -> Unit
                         }
                         publishResult(result)
-                    } finally {
-                        bitmap.recycle()
-                        ocrBusy.set(false)
-                    }
+                    } finally { bitmap.recycle(); ocrBusy.set(false) }
                 }
                 .addOnFailureListener {
                     try { publishResult(vision.analyze(bitmap)) }
-                    finally {
-                        bitmap.recycle()
-                        ocrBusy.set(false)
-                    }
+                    finally { bitmap.recycle(); ocrBusy.set(false) }
                 }
         } catch (e: Exception) {
             bitmap.recycle()
@@ -150,27 +135,18 @@ class BunnyCaptureService : Service() {
                 Triple(element.text.trim().lowercase(), bounds, element)
             }
         val action = when (state) {
-            GameScreenState.READY_SCREEN -> candidates.firstOrNull {
-                it.first.contains("tap to start") || it.first == "start" || it.first == "play"
-            }
+            GameScreenState.READY_SCREEN -> candidates.firstOrNull { it.first.contains("tap to start") || it.first == "start" || it.first == "play" }
             GameScreenState.MENU -> candidates.firstOrNull {
                 val label = it.first.replace(" ", "")
                 label == "level$currentLevel" || label == currentLevel.toString()
             }
-            GameScreenState.LEVEL_COMPLETE -> candidates.firstOrNull {
-                it.first == "next" || it.first == "next level" || it.first == "continue"
-            }
-            GameScreenState.GAME_OVER -> candidates.firstOrNull {
-                it.first == "retry" || it.first == "try again" || it.first == "restart"
-            }
+            GameScreenState.LEVEL_COMPLETE -> candidates.firstOrNull { it.first == "next" || it.first == "next level" || it.first == "continue" }
+            GameScreenState.GAME_OVER -> candidates.firstOrNull { it.first == "retry" || it.first == "try again" || it.first == "restart" }
             else -> null
         } ?: return
         val service = BunnyAccessibilityService.current() ?: return
         lastScreenActionMs = now
-        if (state == GameScreenState.LEVEL_COMPLETE) {
-            completedLevels++
-            currentLevel++
-        }
+        if (state == GameScreenState.LEVEL_COMPLETE) { completedLevels++; currentLevel++ }
         service.tap(action.second.exactCenterX().toFloat(), action.second.exactCenterY().toFloat())
         sendState("AUTO_ACTION", "Screen action: ${action.first}")
     }
@@ -249,18 +225,11 @@ class BunnyCaptureService : Service() {
             .build()
     }
 
-    override fun onDestroy() {
-        stopCapture()
-        textRecognizer.close()
-        super.onDestroy()
-    }
+    override fun onDestroy() { stopCapture(); textRecognizer.close(); super.onDestroy() }
 
     private fun Intent.intentExtra(key: String): Intent? {
         return if (Build.VERSION.SDK_INT >= 33) getParcelableExtra(key, Intent::class.java)
-        else {
-            @Suppress("DEPRECATION")
-            getParcelableExtra<Intent>(key)
-        }
+        else { @Suppress("DEPRECATION"); getParcelableExtra<Intent>(key) }
     }
 
     companion object {
@@ -280,10 +249,10 @@ class BunnyCaptureService : Service() {
         const val EXTRA_COMPLETED = "completed"
         @Volatile var gameAutoTapEnabled: Boolean = true
         private const val MIN_TAP_CONFIDENCE = 0.32f
-        private const val GAME_TAP_COOLDOWN_MS = 650L
+        private const val GAME_TAP_COOLDOWN_MS = 300L
         private const val SCREEN_ACTION_COOLDOWN_MS = 1800L
         private const val CHANNEL_ID = "bunnyai_capture"
         private const val NOTIFICATION_ID = 701
-        private const val ANALYSIS_INTERVAL_MS = 350L
+        private const val ANALYSIS_INTERVAL_MS = 100L
     }
 }
