@@ -15,6 +15,7 @@ import android.media.projection.MediaProjectionManager
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
@@ -27,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class BunnyCaptureService : Service() {
     private var projection: MediaProjection? = null
     private var reader: ImageReader? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private val running = AtomicBoolean(false)
     private val ocrBusy = AtomicBoolean(false)
     private val vision = VisionEngine()
@@ -34,7 +36,9 @@ class BunnyCaptureService : Service() {
     private var lastAnalysisMs = 0L
     private var lastGameTapMs = 0L
     private var lastOcrAdActionMs = 0L
-    private var turnWasArmed = false
+    private var lastScreenActionMs = 0L
+    private var currentLevel = 1
+    private var completedLevels = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,7 +48,7 @@ class BunnyCaptureService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(NOTIFICATION_ID, notification("Screen recognition active"))
+        startForeground(NOTIFICATION_ID, notification("Bunny AI automation active"))
         if (intent?.action == ACTION_START && !running.get()) {
             val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
             val data = intent.intentExtra(EXTRA_RESULT_DATA)
@@ -72,15 +76,15 @@ class BunnyCaptureService : Service() {
                 }
             }, null)
             projection?.createVirtualDisplay(
-                "BunnyAI-Capture",
-                metrics.widthPixels,
-                metrics.heightPixels,
-                metrics.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                reader?.surface,
-                null,
-                null
+                "BunnyAI-Capture", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null
             )
+            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = power.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "BunnyAI:GameSession"
+            ).apply { acquire() }
+
             reader?.setOnImageAvailableListener({ source ->
                 val now = System.currentTimeMillis()
                 if (now - lastAnalysisMs < ANALYSIS_INTERVAL_MS || !ocrBusy.compareAndSet(false, true)) {
@@ -94,16 +98,12 @@ class BunnyCaptureService : Service() {
                     return@setOnImageAvailableListener
                 }
                 val bitmap = image.use { imageToBitmap(it) }
-                if (bitmap == null) {
-                    ocrBusy.set(false)
-                } else {
-                    recognizeFrame(bitmap, now)
-                }
+                if (bitmap == null) ocrBusy.set(false) else recognizeFrame(bitmap, now)
             }, null)
             running.set(true)
-            sendState("OBSERVING", "On-device text recognition started")
+            sendState("RUNNING", "Automatic screen control started")
         } catch (e: Exception) {
-            sendState("PAUSED: ${e.javaClass.simpleName}", e.message ?: "Screen capture could not start")
+            sendState("ERROR", e.message ?: "Screen capture could not start")
             stopCapture()
             stopSelf()
         }
@@ -115,8 +115,13 @@ class BunnyCaptureService : Service() {
                 .addOnSuccessListener { recognized ->
                     try {
                         val result = vision.analyze(bitmap, recognized.text)
-                        if (result.state == GameScreenState.AD_OR_EXTERNAL_SCREEN) {
-                            tryCloseOcrLabel(recognized, frameTime)
+                        when (result.state) {
+                            GameScreenState.AD_OR_EXTERNAL_SCREEN -> tryCloseOcrLabel(recognized, frameTime)
+                            GameScreenState.READY_SCREEN,
+                            GameScreenState.MENU,
+                            GameScreenState.LEVEL_COMPLETE,
+                            GameScreenState.GAME_OVER -> handleScreenAction(recognized, result.state, frameTime)
+                            else -> Unit
                         }
                         publishResult(result)
                     } finally {
@@ -125,9 +130,8 @@ class BunnyCaptureService : Service() {
                     }
                 }
                 .addOnFailureListener {
-                    try {
-                        publishResult(vision.analyze(bitmap))
-                    } finally {
+                    try { publishResult(vision.analyze(bitmap)) }
+                    finally {
                         bitmap.recycle()
                         ocrBusy.set(false)
                     }
@@ -139,12 +143,42 @@ class BunnyCaptureService : Service() {
         }
     }
 
+    private fun handleScreenAction(recognized: Text, state: GameScreenState, now: Long) {
+        if (now - lastScreenActionMs < SCREEN_ACTION_COOLDOWN_MS) return
+        val candidates = recognized.textBlocks.flatMap { it.lines }.flatMap { it.elements }
+            .mapNotNull { element ->
+                val bounds = element.boundingBox ?: return@mapNotNull null
+                Triple(element.text.trim().lowercase(), bounds, element)
+            }
+        val action = when (state) {
+            GameScreenState.READY_SCREEN -> candidates.firstOrNull {
+                it.first.contains("tap to start") || it.first == "start" || it.first == "play"
+            }
+            GameScreenState.MENU -> candidates.firstOrNull {
+                val label = it.first.replace(" ", "")
+                label == "level$currentLevel" || label == currentLevel.toString()
+            }
+            GameScreenState.LEVEL_COMPLETE -> candidates.firstOrNull {
+                it.first == "next" || it.first == "next level" || it.first == "continue"
+            }
+            GameScreenState.GAME_OVER -> candidates.firstOrNull {
+                it.first == "retry" || it.first == "try again" || it.first == "restart"
+            }
+            else -> null
+        } ?: return
+        val service = BunnyAccessibilityService.current() ?: return
+        lastScreenActionMs = now
+        if (state == GameScreenState.LEVEL_COMPLETE) {
+            completedLevels++
+            currentLevel++
+        }
+        service.tap(action.second.exactCenterX().toFloat(), action.second.exactCenterY().toFloat())
+        sendState("AUTO_ACTION", "Screen action: ${action.first}")
+    }
+
     private fun tryCloseOcrLabel(recognized: Text, now: Long) {
-        if (!BunnyAccessibilityService.autoAdDismissEnabled) return
-        if (now - lastOcrAdActionMs < OCR_AD_COOLDOWN_MS) return
-        val closeElement = recognized.textBlocks
-            .flatMap { it.lines }
-            .flatMap { it.elements }
+        if (!BunnyAccessibilityService.autoAdDismissEnabled || now - lastOcrAdActionMs < OCR_AD_COOLDOWN_MS) return
+        val closeElement = recognized.textBlocks.flatMap { it.lines }.flatMap { it.elements }
             .firstOrNull {
                 val label = it.text.trim().lowercase()
                 val box = it.boundingBox
@@ -160,10 +194,9 @@ class BunnyCaptureService : Service() {
     }
 
     private fun publishResult(result: VisionResult) {
-        if (gameAutoTapEnabled && TURN_TIMING_CALIBRATED && result.state == GameScreenState.GAMEPLAY &&
+        if (result.state == GameScreenState.GAMEPLAY && result.turnCandidate &&
             result.confidence >= MIN_TAP_CONFIDENCE &&
-            (result.turnUrgency ?: 0f) >= TURN_TAP_THRESHOLD &&
-            !turnWasArmed && System.currentTimeMillis() - lastGameTapMs >= GAME_TAP_COOLDOWN_MS) {
+            System.currentTimeMillis() - lastGameTapMs >= GAME_TAP_COOLDOWN_MS) {
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")
             (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
@@ -171,9 +204,8 @@ class BunnyCaptureService : Service() {
             val tapY = result.bunnyCenterY ?: metrics.heightPixels * 0.70f
             BunnyAccessibilityService.current()?.tap(tapX, tapY)
             lastGameTapMs = System.currentTimeMillis()
-            turnWasArmed = true
+            sendState("TURN_TAP", "One tap sent for ${result.nextTurnDirection ?: "detected"} corner")
         }
-        if ((result.turnUrgency ?: 0f) < RESET_TURN_THRESHOLD) turnWasArmed = false
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
             putExtra(EXTRA_STATE, result.state.name)
             putExtra(EXTRA_CONFIDENCE, result.confidence)
@@ -181,7 +213,9 @@ class BunnyCaptureService : Service() {
             putExtra(EXTRA_TURN_DIRECTION, result.nextTurnDirection)
             putExtra(EXTRA_TURN_URGENCY, result.turnUrgency ?: 0f)
             putExtra(EXTRA_PATH_BEND, result.pathBend ?: 0f)
-            putExtra(EXTRA_AUTO_TAP, gameAutoTapEnabled)
+            putExtra(EXTRA_AUTO_TAP, true)
+            putExtra(EXTRA_LEVEL, currentLevel)
+            putExtra(EXTRA_COMPLETED, completedLevels)
         })
     }
 
@@ -189,6 +223,8 @@ class BunnyCaptureService : Service() {
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
             putExtra(EXTRA_STATE, state)
             putExtra(EXTRA_NOTE, note)
+            putExtra(EXTRA_LEVEL, currentLevel)
+            putExtra(EXTRA_COMPLETED, completedLevels)
         })
     }
 
@@ -214,6 +250,8 @@ class BunnyCaptureService : Service() {
         reader = null
         projection?.stop()
         projection = null
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
     }
 
     private fun notification(message: String): Notification {
@@ -236,15 +274,12 @@ class BunnyCaptureService : Service() {
     }
 
     private fun Intent.intentExtra(key: String): Intent? {
-        return if (Build.VERSION.SDK_INT >= 33) {
-            getParcelableExtra(key, Intent::class.java)
-        } else {
+        return if (Build.VERSION.SDK_INT >= 33) getParcelableExtra(key, Intent::class.java)
+        else {
             @Suppress("DEPRECATION")
             getParcelableExtra<Intent>(key)
         }
     }
-
-    private fun com.google.mlkit.vision.text.TextRecognizer.isOperationalSafe(): Boolean = true
 
     companion object {
         const val ACTION_START = "com.bunnyai.runner.START"
@@ -259,16 +294,15 @@ class BunnyCaptureService : Service() {
         const val EXTRA_TURN_URGENCY = "turn_urgency"
         const val EXTRA_PATH_BEND = "path_bend"
         const val EXTRA_AUTO_TAP = "auto_tap"
-        @Volatile var gameAutoTapEnabled: Boolean = false
-        // Keep disabled until the exact 90-degree turn frame is validated on-device.
-        private const val TURN_TIMING_CALIBRATED = false
-        private const val MIN_TAP_CONFIDENCE = 0.50f
-        private const val TURN_TAP_THRESHOLD = 0.85f
-        private const val RESET_TURN_THRESHOLD = 0.35f
-        private const val GAME_TAP_COOLDOWN_MS = 900L
+        const val EXTRA_LEVEL = "level"
+        const val EXTRA_COMPLETED = "completed"
+        @Volatile var gameAutoTapEnabled: Boolean = true
+        private const val MIN_TAP_CONFIDENCE = 0.32f
+        private const val GAME_TAP_COOLDOWN_MS = 650L
         private const val OCR_AD_COOLDOWN_MS = 2500L
-        private const val CHANNEL_ID = "bunny_ai_capture"
+        private const val SCREEN_ACTION_COOLDOWN_MS = 1800L
+        private const val CHANNEL_ID = "bunnyai_capture"
         private const val NOTIFICATION_ID = 701
-        private const val ANALYSIS_INTERVAL_MS = 500L
+        private const val ANALYSIS_INTERVAL_MS = 350L
     }
 }
