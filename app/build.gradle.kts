@@ -33,4 +33,5 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.10.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }
