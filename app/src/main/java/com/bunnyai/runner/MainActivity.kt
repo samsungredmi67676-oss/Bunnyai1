@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStop() {
+    override fun onResume() {\n        super.onResume()\n        if (::automation.isInitialized) refreshAutomationStatus()\n    }\n\n    override fun onStop() {
         if (receiverRegistered) {
             unregisterReceiver(statusReceiver)
             receiverRegistered = false
