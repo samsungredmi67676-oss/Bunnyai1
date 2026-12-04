@@ -147,7 +147,11 @@ class BunnyCaptureService : Service() {
             .flatMap { it.elements }
             .firstOrNull {
                 val label = it.text.trim().lowercase()
-                label == "close" || label == "close ad" || label == "dismiss" || label == "skip ad"
+                val box = it.boundingBox
+                val topRightX = box != null && box.centerX() > 0.70f * (reader?.width ?: Int.MAX_VALUE)
+                val topRightY = box != null && box.centerY() < 0.25f * (reader?.height ?: Int.MAX_VALUE)
+                label == "close" || label == "close ad" || label == "dismiss" ||
+                    label == "skip ad" || ((label == "x" || label == "×") && topRightX && topRightY)
             } ?: return
         val bounds = closeElement.boundingBox ?: return
         val service = BunnyAccessibilityService.current() ?: return
