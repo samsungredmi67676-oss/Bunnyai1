@@ -35,7 +35,6 @@ class BunnyCaptureService : Service() {
     private val textRecognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private var lastAnalysisMs = 0L
     private var lastGameTapMs = 0L
-    private var lastOcrAdActionMs = 0L
     private var lastScreenActionMs = 0L
     private var currentLevel = 1
     private var completedLevels = 0
@@ -116,7 +115,7 @@ class BunnyCaptureService : Service() {
                     try {
                         val result = vision.analyze(bitmap, recognized.text)
                         when (result.state) {
-                            GameScreenState.AD_OR_EXTERNAL_SCREEN -> tryCloseOcrLabel(recognized, frameTime)
+                            GameScreenState.AD_OR_EXTERNAL_SCREEN -> sendState("WAITING_FOR_MANUAL_AD", "Close the ad manually; AI will resume when gameplay returns")
                             GameScreenState.READY_SCREEN,
                             GameScreenState.MENU,
                             GameScreenState.LEVEL_COMPLETE,
@@ -174,23 +173,6 @@ class BunnyCaptureService : Service() {
         }
         service.tap(action.second.exactCenterX().toFloat(), action.second.exactCenterY().toFloat())
         sendState("AUTO_ACTION", "Screen action: ${action.first}")
-    }
-
-    private fun tryCloseOcrLabel(recognized: Text, now: Long) {
-        if (!BunnyAccessibilityService.autoAdDismissEnabled || now - lastOcrAdActionMs < OCR_AD_COOLDOWN_MS) return
-        val closeElement = recognized.textBlocks.flatMap { it.lines }.flatMap { it.elements }
-            .firstOrNull {
-                val label = it.text.trim().lowercase()
-                val box = it.boundingBox
-                val topRightX = box != null && box.centerX() > 0.70f * (reader?.width ?: Int.MAX_VALUE)
-                val topRightY = box != null && box.centerY() < 0.25f * (reader?.height ?: Int.MAX_VALUE)
-                label == "close" || label == "close ad" || label == "dismiss" ||
-                    label == "skip ad" || ((label == "x" || label == "×") && topRightX && topRightY)
-            } ?: return
-        val bounds = closeElement.boundingBox ?: return
-        val service = BunnyAccessibilityService.current() ?: return
-        lastOcrAdActionMs = now
-        service.tap(bounds.exactCenterX().toFloat(), bounds.exactCenterY().toFloat())
     }
 
     private fun publishResult(result: VisionResult) {
@@ -299,7 +281,6 @@ class BunnyCaptureService : Service() {
         @Volatile var gameAutoTapEnabled: Boolean = true
         private const val MIN_TAP_CONFIDENCE = 0.32f
         private const val GAME_TAP_COOLDOWN_MS = 650L
-        private const val OCR_AD_COOLDOWN_MS = 2500L
         private const val SCREEN_ACTION_COOLDOWN_MS = 1800L
         private const val CHANNEL_ID = "bunnyai_capture"
         private const val NOTIFICATION_ID = 701
