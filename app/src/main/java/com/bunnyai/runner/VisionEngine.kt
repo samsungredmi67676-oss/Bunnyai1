@@ -6,7 +6,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 enum class GameScreenState {
-    GAMEPLAY, LEVEL_COMPLETE, GAME_OVER, MENU, AD_OR_EXTERNAL_SCREEN, UNKNOWN
+    GAMEPLAY, READY_SCREEN, LEVEL_COMPLETE, GAME_OVER, MENU, AD_OR_EXTERNAL_SCREEN, UNKNOWN
 }
 
 data class VisionResult(
@@ -21,20 +21,36 @@ data class VisionResult(
     val pathBend: Float? = null
 )
 
-/**
- * Conservative first-pass path geometry.
- *
- * It samples the brown running surface in the lower gameplay region and estimates
- * its centerline. A bend is only reported as a candidate; this is not a calibrated
- * turn-timing model and must not be used to issue unattended taps yet.
- */
+/** OCR-assisted screen classification plus a conservative path geometry estimate. */
 class VisionEngine {
     private data class RowCenter(val y: Int, val x: Float)
     private val recentBends = ArrayDeque<Float>()
 
-    fun analyze(frame: Bitmap): VisionResult {
+    fun analyze(frame: Bitmap, recognizedText: String = ""): VisionResult {
         if (frame.width < 2 || frame.height < 2) {
             return VisionResult(GameScreenState.UNKNOWN, 0f, "Invalid frame")
+        }
+
+        val words = recognizedText.lowercase().replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+        fun has(value: String) = words.contains(value)
+
+        // Prefer high-confidence text labels over visual guesses.
+        if (has("tap to start") || has("ready")) {
+            return VisionResult(GameScreenState.READY_SCREEN, 0.92f, "Ready screen recognised by on-device OCR")
+        }
+        if (has("level completed") || has("level complete") || has("level cleared") || has("next level")) {
+            return VisionResult(GameScreenState.LEVEL_COMPLETE, 0.92f, "Level completion text recognised")
+        }
+        if (has("game over") || has("try again") || has("failed")) {
+            return VisionResult(GameScreenState.GAME_OVER, 0.90f, "Game-over text recognised")
+        }
+        if (has("advertisement") || has("sponsored") || has("install now") ||
+            has("learn more") || has("play now") || has("ad choices") || has("close ad")) {
+            return VisionResult(GameScreenState.AD_OR_EXTERNAL_SCREEN, 0.88f, "Advertisement text recognised")
+        }
+        if (has("endless") || has("select level") || Regex("\\blevel\\s*\\d+\\b").containsMatchIn(words)) {
+            return VisionResult(GameScreenState.MENU, 0.86f, "Level menu text recognised")
         }
 
         val w = frame.width
@@ -44,9 +60,6 @@ class VisionEngine {
         val yEnd = (h * 0.86f).toInt()
         val xStart = (w * 0.08f).toInt()
         val xEnd = (w * 0.92f).toInt()
-
-        // The path is brown in the supplied gameplay screenshots. Ignore narrow
-        // runs such as fence posts by requiring a minimum contiguous width.
         val stride = max(2, w / 240)
         var y = yStart
         while (y <= yEnd) {
@@ -84,33 +97,25 @@ class VisionEngine {
         }
 
         if (rows.size < 5) {
-            return VisionResult(
-                GameScreenState.UNKNOWN, 0.15f,
-                "Path surface not confidently visible; no tap permitted"
-            )
+            return VisionResult(GameScreenState.UNKNOWN, 0.15f,
+                if (words.isBlank()) "No readable game labels or path surface" else "Unclassified screen; OCR: $words")
         }
 
-        // A straight path has a comparatively stable centerline. A turn causes
-        // a horizontal centerline displacement across nearby depth samples.
         val near = rows.takeLast(max(2, rows.size / 3)).map { it.x }.average().toFloat()
         val far = rows.take(max(2, rows.size / 3)).map { it.x }.average().toFloat()
         val bend = ((near - far) / w).coerceIn(-1f, 1f)
         recentBends.addLast(bend)
         while (recentBends.size > 5) recentBends.removeFirst()
         val smoothed = recentBends.average().toFloat()
-
         val spread = rows.maxOf { it.x } - rows.minOf { it.x }
         val geometryConfidence = (rows.size / 10f).coerceIn(0.15f, 0.65f) *
             (1f - (spread / w).coerceIn(0f, 0.5f) * 0.5f)
-
         val candidate = abs(smoothed) > 0.075f
         return VisionResult(
             state = GameScreenState.GAMEPLAY,
             confidence = geometryConfidence,
-            note = if (candidate)
-                "Possible path bend detected; turn timing is not calibrated, no tap permitted"
-            else
-                "Path tracked; waiting for a detectable bend, no tap permitted",
+            note = if (candidate) "Possible path bend; exact turn alignment is not calibrated"
+                else "Path tracked; waiting for a detectable bend",
             bunnyCenterX = w * 0.5f,
             bunnyCenterY = h * 0.70f,
             nextTurnDirection = when {
