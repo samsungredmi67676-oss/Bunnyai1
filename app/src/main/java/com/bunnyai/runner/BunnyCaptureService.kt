@@ -229,7 +229,10 @@ class BunnyCaptureService : Service() {
 
     private fun Intent.intentExtra(key: String): Intent? {
         return if (Build.VERSION.SDK_INT >= 33) getParcelableExtra(key, Intent::class.java)
-        else { @Suppress("DEPRECATION"); getParcelableExtra<Intent>(key) }
+        else {
+            @Suppress("DEPRECATION")
+            getParcelableExtra<Intent>(key)
+        }
     }
 
     companion object {
