@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var level: TextView
     private lateinit var turns: TextView
     private lateinit var runtime: TextView
+    private lateinit var automation: TextView
     private var receiverRegistered = false
 
     private val statusReceiver = object : BroadcastReceiver() {
@@ -92,6 +93,27 @@ class MainActivity : ComponentActivity() {
         root.addView(level)
         root.addView(turns)
         root.addView(runtime)
+        automation = line("Automation: OFF")
+        root.addView(automation)
+
+        val adToggle = Button(this).apply {
+            text = "ENABLE / DISABLE AD CLOSE"
+            setOnClickListener {
+                BunnyAccessibilityService.autoAdDismissEnabled =
+                    !BunnyAccessibilityService.autoAdDismissEnabled
+                refreshAutomationStatus()
+            }
+        }
+        val tapToggle = Button(this).apply {
+            text = "ENABLE / DISABLE EXPERIMENTAL GAME TAPS"
+            setOnClickListener {
+                BunnyCaptureService.gameAutoTapEnabled =
+                    !BunnyCaptureService.gameAutoTapEnabled
+                refreshAutomationStatus()
+            }
+        }
+        root.addView(adToggle)
+        root.addView(tapToggle)
 
         val start = Button(this).apply {
             text = "START AUTONOMOUS AI"
@@ -111,12 +133,12 @@ class MainActivity : ComponentActivity() {
         root.addView(start)
         root.addView(stop)
         root.addView(accessibility)
-        root.addView(line("Turn detector: estimates the path bend from screen pixels. It does not tap yet; timing must be validated in real gameplay.", 13f))
+        root.addView(line("Experimental taps use a rough bend threshold and may mistime. Keep disabled until tested while watching the game. Ads are closed only when Android exposes an explicit Close/Dismiss accessibility label.", 13f))
         root.addView(line("Keep the game in the foreground. Android may stop capture after screen lock, force-stop, or system restrictions.", 13f))
         setContentView(root)
     }
 
-    private fun startCaptureFlow() {
+    private fun refreshAutomationStatus() {\n        automation.text = "Ad close: ${if (BunnyAccessibilityService.autoAdDismissEnabled) "ON" else "OFF"} | Game taps: ${if (BunnyCaptureService.gameAutoTapEnabled) "ON (EXPERIMENTAL)" else "OFF"}"\n    }\n\n    private fun startCaptureFlow() {
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         status.text = "Status: WAITING FOR SCREEN-CAPTURE CONSENT"
         projectionLauncher.launch(manager.createScreenCaptureIntent())
