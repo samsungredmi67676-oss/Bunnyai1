@@ -102,12 +102,8 @@ class MainActivity : ComponentActivity() {
             }
         })
         root.addView(Button(this).apply {
-            text = "ENABLE / DISABLE EXPERIMENTAL GAME TAPS"
-            setOnClickListener {
-                BunnyCaptureService.gameAutoTapEnabled =
-                    !BunnyCaptureService.gameAutoTapEnabled
-                refreshAutomationStatus()
-            }
+            text = "GAME TAPS LOCKED — TURN CALIBRATION REQUIRED"
+            isEnabled = false
         })
         root.addView(Button(this).apply {
             text = "START SCREEN OBSERVATION"
@@ -125,7 +121,7 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         })
         root.addView(line(
-            "Game taps are experimental and must remain OFF until turn timing is calibrated and tested while watching. Ad closing only uses explicit Close/Dismiss labels.",
+            "Game taps are locked in this build until exact turn timing is calibrated. Ad closing only uses explicit Close/Dismiss labels.",
             13f
         ))
         root.addView(line(
@@ -139,7 +135,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshAutomationStatus() {
         automation.text =
             "Ad close: ${if (BunnyAccessibilityService.autoAdDismissEnabled) "ON" else "OFF"} | " +
-            "Game taps: ${if (BunnyCaptureService.gameAutoTapEnabled) "ON (EXPERIMENTAL)" else "OFF"}"
+            "Game taps: LOCKED (not calibrated)"
     }
 
     private fun startCaptureFlow() {
