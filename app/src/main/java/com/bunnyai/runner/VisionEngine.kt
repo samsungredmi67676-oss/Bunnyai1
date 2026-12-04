@@ -45,7 +45,7 @@ class VisionEngine {
         if (has("game over") || has("try again") || has("failed")) {
             return VisionResult(GameScreenState.GAME_OVER, 0.90f, "Game-over text recognised")
         }
-        if (has("advertisement") || has("sponsored") || has("install now") ||
+        if (has("advertisement") || has("sponsored") || has("install") ||
             has("learn more") || has("play now") || has("ad choices") || has("close ad")) {
             return VisionResult(GameScreenState.AD_OR_EXTERNAL_SCREEN, 0.88f, "Advertisement text recognised")
         }
