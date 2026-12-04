@@ -18,15 +18,22 @@ import android.os.IBinder
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.atomic.AtomicBoolean
 
 class BunnyCaptureService : Service() {
     private var projection: MediaProjection? = null
     private var reader: ImageReader? = null
     private val running = AtomicBoolean(false)
+    private val ocrBusy = AtomicBoolean(false)
     private val vision = VisionEngine()
+    private val textRecognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private var lastAnalysisMs = 0L
     private var lastGameTapMs = 0L
+    private var lastOcrAdActionMs = 0L
     private var turnWasArmed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -37,7 +44,7 @@ class BunnyCaptureService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(NOTIFICATION_ID, notification("Screen capture active — AI not calibrated"))
+        startForeground(NOTIFICATION_ID, notification("Screen recognition active"))
         if (intent?.action == ACTION_START && !running.get()) {
             val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
             val data = intent.intentExtra(EXTRA_RESULT_DATA)
@@ -57,7 +64,7 @@ class BunnyCaptureService : Service() {
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")
             (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
-            reader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 2)
+            reader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 3)
             projection?.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
                     stopCapture()
@@ -76,47 +83,109 @@ class BunnyCaptureService : Service() {
             )
             reader?.setOnImageAvailableListener({ source ->
                 val now = System.currentTimeMillis()
-                if (now - lastAnalysisMs < ANALYSIS_INTERVAL_MS) {
+                if (now - lastAnalysisMs < ANALYSIS_INTERVAL_MS || !ocrBusy.compareAndSet(false, true)) {
                     source.acquireLatestImage()?.close()
                     return@setOnImageAvailableListener
                 }
                 lastAnalysisMs = now
-                val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
-                image.use {
-                    val bitmap = imageToBitmap(it)
-                    if (bitmap != null) {
-                        val result = vision.analyze(bitmap)
-                        if (gameAutoTapEnabled && TURN_TIMING_CALIBRATED && result.state == GameScreenState.GAMEPLAY &&
-                            result.confidence >= MIN_TAP_CONFIDENCE &&
-                            (result.turnUrgency ?: 0f) >= TURN_TAP_THRESHOLD &&
-                            !turnWasArmed && now - lastGameTapMs >= GAME_TAP_COOLDOWN_MS) {
-                            val tapX = result.bunnyCenterX ?: bitmap.width * 0.5f
-                            val tapY = result.bunnyCenterY ?: bitmap.height * 0.70f
-                            BunnyAccessibilityService.current()?.tap(tapX, tapY)
-                            lastGameTapMs = now
-                            turnWasArmed = true
-                        }
-                        if ((result.turnUrgency ?: 0f) < RESET_TURN_THRESHOLD) turnWasArmed = false
-                        bitmap.recycle()
-                        sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
-                            putExtra(EXTRA_STATE, result.state.name)
-                            putExtra(EXTRA_CONFIDENCE, result.confidence)
-                            putExtra(EXTRA_NOTE, result.note)
-                            putExtra(EXTRA_TURN_DIRECTION, result.nextTurnDirection)
-                            putExtra(EXTRA_TURN_URGENCY, result.turnUrgency ?: 0f)
-                            putExtra(EXTRA_PATH_BEND, result.pathBend ?: 0f)
-                            putExtra(EXTRA_AUTO_TAP, gameAutoTapEnabled)
-                        })
-                    }
+                val image = source.acquireLatestImage()
+                if (image == null) {
+                    ocrBusy.set(false)
+                    return@setOnImageAvailableListener
+                }
+                val bitmap = image.use { imageToBitmap(it) }
+                if (bitmap == null) {
+                    ocrBusy.set(false)
+                } else {
+                    recognizeFrame(bitmap, now)
                 }
             }, null)
             running.set(true)
-            sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).putExtra(EXTRA_STATE, "OBSERVING"))
+            sendState("OBSERVING", "On-device text recognition started")
         } catch (e: Exception) {
-            sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).putExtra(EXTRA_STATE, "PAUSED: ${e.javaClass.simpleName}"))
+            sendState("PAUSED: ${e.javaClass.simpleName}", e.message ?: "Screen capture could not start")
             stopCapture()
             stopSelf()
         }
+    }
+
+    private fun recognizeFrame(bitmap: Bitmap, frameTime: Long) {
+        try {
+            textRecognizer.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { recognized ->
+                    try {
+                        val result = vision.analyze(bitmap, recognized.text)
+                        if (result.state == GameScreenState.AD_OR_EXTERNAL_SCREEN) {
+                            tryCloseOcrLabel(recognized, frameTime)
+                        }
+                        publishResult(result)
+                    } finally {
+                        bitmap.recycle()
+                        ocrBusy.set(false)
+                    }
+                }
+                .addOnFailureListener {
+                    try {
+                        publishResult(vision.analyze(bitmap))
+                    } finally {
+                        bitmap.recycle()
+                        ocrBusy.set(false)
+                    }
+                }
+        } catch (e: Exception) {
+            bitmap.recycle()
+            ocrBusy.set(false)
+            sendState("OCR_ERROR", e.message ?: "Text recognition failed")
+        }
+    }
+
+    private fun tryCloseOcrLabel(recognized: Text, now: Long) {
+        if (!BunnyAccessibilityService.autoAdDismissEnabled) return
+        if (now - lastOcrAdActionMs < OCR_AD_COOLDOWN_MS) return
+        val closeElement = recognized.textBlocks
+            .flatMap { it.lines }
+            .flatMap { it.elements }
+            .firstOrNull {
+                val label = it.text.trim().lowercase()
+                label == "close" || label == "close ad" || label == "dismiss" || label == "skip ad"
+            } ?: return
+        val bounds = closeElement.boundingBox ?: return
+        val service = BunnyAccessibilityService.current() ?: return
+        lastOcrAdActionMs = now
+        service.tap(bounds.exactCenterX().toFloat(), bounds.exactCenterY().toFloat())
+    }
+
+    private fun publishResult(result: VisionResult) {
+        if (gameAutoTapEnabled && TURN_TIMING_CALIBRATED && result.state == GameScreenState.GAMEPLAY &&
+            result.confidence >= MIN_TAP_CONFIDENCE &&
+            (result.turnUrgency ?: 0f) >= TURN_TAP_THRESHOLD &&
+            !turnWasArmed && System.currentTimeMillis() - lastGameTapMs >= GAME_TAP_COOLDOWN_MS) {
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+            val tapX = result.bunnyCenterX ?: metrics.widthPixels * 0.5f
+            val tapY = result.bunnyCenterY ?: metrics.heightPixels * 0.70f
+            BunnyAccessibilityService.current()?.tap(tapX, tapY)
+            lastGameTapMs = System.currentTimeMillis()
+            turnWasArmed = true
+        }
+        if ((result.turnUrgency ?: 0f) < RESET_TURN_THRESHOLD) turnWasArmed = false
+        sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
+            putExtra(EXTRA_STATE, result.state.name)
+            putExtra(EXTRA_CONFIDENCE, result.confidence)
+            putExtra(EXTRA_NOTE, result.note)
+            putExtra(EXTRA_TURN_DIRECTION, result.nextTurnDirection)
+            putExtra(EXTRA_TURN_URGENCY, result.turnUrgency ?: 0f)
+            putExtra(EXTRA_PATH_BEND, result.pathBend ?: 0f)
+            putExtra(EXTRA_AUTO_TAP, gameAutoTapEnabled)
+        })
+    }
+
+    private fun sendState(state: String, note: String) {
+        sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).apply {
+            putExtra(EXTRA_STATE, state)
+            putExtra(EXTRA_NOTE, note)
+        })
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
@@ -158,6 +227,7 @@ class BunnyCaptureService : Service() {
 
     override fun onDestroy() {
         stopCapture()
+        if (textRecognizer.isOperationalSafe()) textRecognizer.close()
         super.onDestroy()
     }
 
@@ -169,6 +239,8 @@ class BunnyCaptureService : Service() {
             getParcelableExtra<Intent>(key)
         }
     }
+
+    private fun com.google.mlkit.vision.text.TextRecognizer.isOperationalSafe(): Boolean = true
 
     companion object {
         const val ACTION_START = "com.bunnyai.runner.START"
@@ -184,14 +256,15 @@ class BunnyCaptureService : Service() {
         const val EXTRA_PATH_BEND = "path_bend"
         const val EXTRA_AUTO_TAP = "auto_tap"
         @Volatile var gameAutoTapEnabled: Boolean = false
-        // Keep false until the exact 90-degree turn frame is calibrated on-device.
+        // Keep disabled until the exact 90-degree turn frame is validated on-device.
         private const val TURN_TIMING_CALIBRATED = false
         private const val MIN_TAP_CONFIDENCE = 0.50f
         private const val TURN_TAP_THRESHOLD = 0.85f
         private const val RESET_TURN_THRESHOLD = 0.35f
         private const val GAME_TAP_COOLDOWN_MS = 900L
+        private const val OCR_AD_COOLDOWN_MS = 2500L
         private const val CHANNEL_ID = "bunny_ai_capture"
         private const val NOTIFICATION_ID = 701
-        private const val ANALYSIS_INTERVAL_MS = 350L
+        private const val ANALYSIS_INTERVAL_MS = 500L
     }
 }
